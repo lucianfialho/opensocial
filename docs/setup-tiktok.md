@@ -24,8 +24,11 @@ http://localhost:8976/callback
 Under Login Kit, enable these scopes for the app:
 
 ```
-user.info.basic,video.publish
+user.info.basic,video.publish,video.upload
 ```
+
+`connect` uses PKCE (required by Login Kit for Desktop). Register the app platform as **Desktop**.
+While the app is not approved, use the **Sandbox** credentials and add your account as a target user.
 
 ## 4. Copy your Client Key and Secret
 

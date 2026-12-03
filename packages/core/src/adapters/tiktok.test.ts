@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { tiktokAdapter } from './tiktok.js'
+import { pkcePair } from '../oauth.js'
 import { jsonResponse, sequenceFetch } from '../test-helpers.js'
 
 const creds = { clientId: 'CKEY', clientSecret: 'CSEC' }
@@ -12,6 +14,23 @@ it('authorizeUrl uses client_key and scopes', () => {
   expect(url.origin + url.pathname).toBe('https://www.tiktok.com/v2/auth/authorize/')
   expect(url.searchParams.get('client_key')).toBe('CKEY')
   expect(url.searchParams.get('scope')).toContain('video.publish')
+})
+
+it('uses PKCE with a hex-encoded S256 challenge', () => {
+  expect(tiktokAdapter.pkce).toBe(true)
+  const { verifier, challenge } = pkcePair()
+  const url = new URL(tiktokAdapter.authorizeUrl(creds, 'http://localhost:8976/callback', 'st', { codeChallenge: challenge }))
+  expect(url.searchParams.get('code_challenge')).toBe(createHash('sha256').update(verifier).digest('hex'))
+  expect(url.searchParams.get('code_challenge_method')).toBe('S256')
+})
+
+it('exchangeCode sends the code_verifier', async () => {
+  const { fetch, calls } = sequenceFetch([
+    jsonResponse({ access_token: 'AT', refresh_token: 'RT', expires_in: 86400, open_id: 'OID' }),
+    jsonResponse({ data: { user: { open_id: 'OID', display_name: 'Lucian' } }, error: { code: 'ok', message: '' } }),
+  ])
+  await tiktokAdapter.exchangeCode(creds, 'CODE', 'http://localhost:8976/callback', fetch, { codeVerifier: 'VER' })
+  expect(String(calls[0].init?.body)).toContain('code_verifier=VER')
 })
 
 it('exchangeCode gets tokens then user info', async () => {
