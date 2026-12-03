@@ -39,18 +39,25 @@ async function waitForPublish(publishId: string, token: string, fetchImpl: Fetch
 export const tiktokAdapter: PlatformAdapter = {
   platform: 'tiktok',
   mediaIngestion: { image: 'public-url', video: 'direct-upload' },
+  // Login Kit for Desktop rejects the authorize request without PKCE.
+  pkce: true,
 
-  authorizeUrl(creds, redirectUri, state) {
+  authorizeUrl(creds, redirectUri, state, extra) {
     const u = new URL('https://www.tiktok.com/v2/auth/authorize/')
     u.searchParams.set('client_key', creds.clientId)
     u.searchParams.set('response_type', 'code')
     u.searchParams.set('scope', 'user.info.basic,video.publish,video.upload')
     u.searchParams.set('redirect_uri', redirectUri)
     u.searchParams.set('state', state)
+    if (extra?.codeChallenge) {
+      // TikTok expects the SHA-256 digest hex-encoded, not base64url as in RFC 7636.
+      u.searchParams.set('code_challenge', Buffer.from(extra.codeChallenge, 'base64url').toString('hex'))
+      u.searchParams.set('code_challenge_method', 'S256')
+    }
     return u.toString()
   },
 
-  async exchangeCode(creds, code, redirectUri, fetchImpl = globalThis.fetch) {
+  async exchangeCode(creds, code, redirectUri, fetchImpl = globalThis.fetch, extra) {
     const tok = await tiktokJson<{ access_token: string; refresh_token: string; expires_in: number; open_id: string }>(
       await fetchImpl(`${API}/oauth/token/`, {
         method: 'POST',
@@ -58,6 +65,7 @@ export const tiktokAdapter: PlatformAdapter = {
         body: new URLSearchParams({
           client_key: creds.clientId, client_secret: creds.clientSecret,
           code, grant_type: 'authorization_code', redirect_uri: redirectUri,
+          ...(extra?.codeVerifier ? { code_verifier: extra.codeVerifier } : {}),
         }),
       }),
       'token exchange',
